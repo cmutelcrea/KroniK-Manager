@@ -49,6 +49,7 @@ button{background:#f1f4f7;color:#263342;border-color:#d5dce4}button:hover{backgr
   <div id="authForm">
    <label for="authEmail">Adresse e-mail</label><input id="authEmail" type="email" autocomplete="email" placeholder="vous@exemple.fr">
    <label for="authPassword">Mot de passe</label><input id="authPassword" type="password" autocomplete="current-password" placeholder="Votre mot de passe">
+   <label class="remember-row" for="rememberMe"><input id="rememberMe" type="checkbox" checked> <span>Se souvenir de moi</span></label>
    <button class="auth-primary" id="signInBtn" type="button">Se connecter</button>
    <button class="auth-primary hidden" id="signUpBtn" type="button">Créer mon compte</button>
    <button class="auth-forgot" id="resetPasswordBtn" type="button">Mot de passe oublié ?</button>
@@ -62,7 +63,12 @@ button{background:#f1f4f7;color:#263342;border-color:#d5dce4}button:hover{backgr
 <script>
 const SUPABASE_URL="https://inwxiqmvqdgywoqvbvvk.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY="sb_publishable_cocMNdrnGgxF1sXigw3HRw_j5L4nvqW";
-const supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+const authStorage={
+ getItem:async(key)=>{try{return (document.getElementById('rememberMe')?.checked?localStorage:sessionStorage).getItem(key)}catch(e){return null}},
+ setItem:async(key,value)=>{try{const keep=!!document.getElementById('rememberMe')?.checked;const target=keep?localStorage:sessionStorage,other=keep?sessionStorage:localStorage;target.setItem(key,value);other.removeItem(key)}catch(e){console.warn('KroniK Manager: stockage de session indisponible',e)}},
+ removeItem:async(key)=>{try{localStorage.removeItem(key);sessionStorage.removeItem(key)}catch(e){}}
+};
+const supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storage:authStorage}});
 let currentUser=null,currentProjectId=null,cloudReady=false,cloudSaveTimer=null,cloudSyncInFlight=false;
 const $=s=>document.querySelector(s);const uid=()=>Math.random().toString(36).slice(2,10);let state,selected=null,activeQuest=null,connectMode=false,connectFrom=null,scale=1,pan={x:0,y:0},drag=null,panDrag=null,linkDrag=null,linkMenu=null,modalMode='quest';
 let selectedEdgeIndex=null;
@@ -94,7 +100,7 @@ const pastelColors=[{name:'Rose',hex:'#F6C8D0'},{name:'Pêche',hex:'#F7D2B5'},{n
 function openLinkedQuest(id){const target=state.quests.find(q=>q.id===id);if(!target){toast('La quête liée est introuvable');return}activeQuest=target.id;selected=null;connectFrom=null;linkDrag=null;hideLinkMenu();pan={x:0,y:0};scale=1;render();requestAnimationFrame(()=>fitGraph());toast('Quête ouverte : '+target.name)}
 function renderGraph(){let q=quest();if(!q)return;let graph=$('#graph');graph.style.transform=`translate(${pan.x}px,${pan.y}px) scale(${scale})`;$('#nodes').innerHTML='';q.nodes.forEach(n=>{let el=document.createElement('div');let usedSides=new Set();(q.edges||[]).forEach(edge=>{if(edge.from===n.id)usedSides.add(edge.fromSide||'right');if(edge.to===n.id)usedSides.add(edge.toSide||'left')});el.className='node '+(selected===n.id?'selected ':'')+(connectFrom===n.id?'connect-source ':'');el.dataset.id=n.id;el.dataset.type=n.type;el.style.left=n.x+'px';el.style.top=n.y+'px';el.style.setProperty('--node-color',n.color||'#fff');el.style.setProperty('--node-width',(n.width||220)+'px');el.style.setProperty('--node-height',(n.height||92)+'px');el.innerHTML=`<div class="nhead"><i class="dot"></i>${nodeType(n.type)}</div><div class="ntitle"></div><div class="nbody"></div>${n.linkedQuestId?`<button class="quest-link" type="button" title="Ouvrir la quête liée">↗</button>`:""}<i class="port" data-side="top" title="Connecteur haut"></i><i class="port" data-side="right" title="Connecteur droite"></i><i class="port" data-side="bottom" title="Connecteur bas"></i><i class="port" data-side="left" title="Connecteur gauche"></i>${['n','ne','e','se','s','sw','w','nw'].map(d=>`<i class="resize-handle" data-dir="${d}" title="Redimensionner"></i>`).join('')}`;let title=el.querySelector('.ntitle'),body=el.querySelector('.nbody');title.textContent=n.title;body.textContent=n.body||'Aucune description';
  const beginInlineEdit=(target,key)=>{if(target.contentEditable==='true')return;target.dataset.originalText=n[key]||'';target.contentEditable='true';target.spellcheck=true;target.focus();let range=document.createRange();range.selectNodeContents(target);range.collapse(false);let sel=window.getSelection();sel.removeAllRanges();sel.addRange(range)};
- [title,body].forEach((target,i)=>{const key=i?'body':'title';target.title='Cliquez pour modifier directement ce texte. Ctrl+Entrée pour terminer.';target.addEventListener('click',ev=>{ev.stopPropagation();beginInlineEdit(target,key)});target.addEventListener('pointerdown',ev=>{ev.stopPropagation();selectedEdgeIndex=null;selected=n.id;el.classList.add('selected');renderInspector();if(target.contentEditable!=='true')beginInlineEdit(target,key)});target.addEventListener('keydown',ev=>{if(ev.key==='Escape'){ev.preventDefault();target.textContent=target.dataset.originalText||'';target.contentEditable='false';target.blur()}if(ev.key==='Enter'&&(ev.ctrlKey||ev.metaKey)){ev.preventDefault();target.blur()}});target.addEventListener('input',()=>{n[key]=target.textContent;save()});target.addEventListener('focusout',()=>{if(target.contentEditable!=='true')return;const value=target.textContent.trim();n[key]=value;target.contentEditable='false';if(key==='body'&&!n.body){n.body='';target.textContent='Aucune description'}if(key==='title'&&!n.title){n.title='Sans titre';target.textContent=n.title}save()})});
+ [title,body].forEach((target,i)=>{const key=i?'body':'title';target.title='Cliquez pour modifier directement ce texte. Ctrl+Entrée pour terminer.';target.addEventListener('click',ev=>{ev.stopPropagation();beginInlineEdit(target,key)});target.addEventListener('pointerdown',ev=>{ev.stopPropagation();selectedEdgeIndex=null;selected=n.id;el.classList.add('selected');renderInspector();if(target.contentEditable!=='true')beginInlineEdit(target,key)});target.addEventListener('keydown',ev=>{if(ev.key==='Escape'){ev.preventDefault();target.textContent=target.dataset.originalText||'';target.contentEditable='false';target.blur()}if(ev.key==='Enter'&&(ev.ctrlKey||ev.metaKey)){ev.preventDefault();target.blur()}});target.addEventListener('input',()=>{n[key]=target.innerText.replace(/\\r/g,'');save()});target.addEventListener('focusout',()=>{if(target.contentEditable!=='true')return;const value=target.innerText.replace(/\\r/g,'').trim();n[key]=value;target.contentEditable='false';if(key==='body'&&!n.body){n.body='';target.textContent='Aucune description'}else{target.textContent=n[key]}if(key==='title'&&!n.title){n.title='Sans titre';target.textContent=n.title}save()})});
  let questLink=el.querySelector('.quest-link');if(questLink){questLink.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation()});questLink.addEventListener('click',ev=>{ev.preventDefault();ev.stopPropagation();openLinkedQuest(n.linkedQuestId)})};el.querySelectorAll('.port').forEach(port=>{if(usedSides.has(port.dataset.side))port.classList.add('port-used');port.addEventListener('pointerdown',ev=>startLinkDrag(ev,n.id,port.dataset.side));port.addEventListener('pointerup',ev=>finishLinkDrag(ev,n.id,port.dataset.side));});
  el.querySelectorAll('.resize-handle').forEach(handle=>handle.addEventListener('pointerdown',ev=>startResize(ev,n,el,handle.dataset.dir)));
  el.addEventListener('pointerdown',e=>{if(e.target.classList.contains('port')||e.target.classList.contains('resize-handle')||e.target.isContentEditable||e.target.closest('[contenteditable="true"]')||e.target.closest('.quest-link'))return;startDrag(e,n,el)});el.addEventListener('click',e=>{if(e.target.isContentEditable)return;e.stopPropagation();selectedEdgeIndex=null;if(selected!==n.id){selected=n.id;renderGraph();renderInspector()}else{renderGraph()}});$('#nodes').appendChild(el);n.renderHeight=el.offsetHeight});drawEdges(q)}
@@ -360,4 +366,16 @@ body{background:#f4f6f8!important;color:#17212b!important}
 .auth-primary{margin-top:14px!important}
 .auth-forgot{display:block;width:100%;margin-top:8px!important;background:transparent!important;border:0!important;color:#465363!important;text-decoration:underline;padding:7px!important}
 .auth-forgot:hover{color:#17212b!important}
+
+/* KroniK Manager 1.8 — retours à la ligne et zone de déplacement */
+.node{padding:6px 8px 7px}
+.node .nhead{padding:5px 2px 6px}
+.node .ntitle{padding:0 2px 6px}
+.node .nbody{padding:0 2px 4px;white-space:pre-wrap;overflow:visible;text-overflow:clip;line-height:1.5}
+.node .ntitle,.node .nbody{white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}
+.node .ntitle[contenteditable="true"],.node .nbody[contenteditable="true"]{padding:4px 5px;margin:0 0 6px}
+
+/* Connexion : option de persistance */
+.remember-row{display:flex;align-items:center;gap:8px;margin:12px 0 2px;color:#27313b;font-size:13px;font-weight:500;cursor:pointer}
+.remember-row input{width:15px;height:15px;margin:0;accent-color:#785d3b;cursor:pointer}
 </style>
